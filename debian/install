@@ -1,0 +1,4 @@
+build4 usr/bin/
+build4.1 usr/share/man/man1/
+README.md usr/share/doc/build4/
+

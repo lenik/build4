@@ -1,0 +1,42 @@
+# Build outputs
+build4/*/
+!build4/.gitkeep
+
+# Demo build artifacts
+demo/bin/
+demo/*.o
+demo/hello_glib
+
+# Test workspace
+test_workspace/
+
+# Debian build files
+debian/files
+debian/*.substvars
+debian/*.log
+debian/*.debhelper
+debian/build4/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Editor files
+*~
+*.swp
+*.swo
+.DS_Store
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+*.bak
+*.log
+
+# Docker
+.dockerignore
+

@@ -14,6 +14,7 @@ OUTDIR=""
 WORKDIR=""
 CONTAINER_NAME=""
 KEEP_CONTAINER=false
+PULL_BEFORE=false
 
 # Colors for output
 RED='\033[0;31m'
@@ -37,6 +38,7 @@ Options:
     -w, --workdir DIR          Working directory inside container (default: /workspace)
     -n, --name NAME            Container name (default: build4-<random>)
     -k, --keep                 Keep container after build (default: remove)
+    --pull-before              Pull Docker image before running (default: use local image)
     -h, --help                 Show this help message
 
 Examples:
@@ -94,6 +96,10 @@ while [[ $# -gt 0 ]]; do
             KEEP_CONTAINER=true
             shift
             ;;
+        --pull-before)
+            PULL_BEFORE=true
+            shift
+            ;;
         -h|--help)
             usage
             ;;
@@ -148,8 +154,8 @@ echo -e "Workdir: $WORKDIR"
 echo -e "Output: $OUTDIR"
 echo ""
 
-# Pull Docker image if needed
-if false; then
+# Pull Docker image if requested
+if [ "$PULL_BEFORE" = true ]; then
     echo -e "${YELLOW}Pulling Docker image: $TARGET${NC}"
     docker pull "$TARGET" || {
         echo -e "${RED}Failed to pull Docker image: $TARGET${NC}" >&2

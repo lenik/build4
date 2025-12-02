@@ -1,0 +1,99 @@
+.TH BUILD4 1 "December 2025" "build4" "User Commands"
+.SH NAME
+build4 \- Build applications for different system versions using Docker
+.SH SYNOPSIS
+.B build4
+[\fIOPTIONS\fR] \fIbuild-cmdline\fR...
+.SH DESCRIPTION
+\fBbuild4\fR is a Docker-based build tool that allows you to build applications
+for different Linux distributions and versions without setting up multiple
+build environments. It mounts your current working directory into a Docker
+container, runs your build command, and copies the resulting artifacts back
+to your host system.
+.SH OPTIONS
+.TP
+\fB-t\fR, \fB--target\fR \fIOSNAME\fR
+Specify the Docker image to use as the build environment (e.g., ubuntu:18.04).
+This option is required.
+.TP
+\fB-v\fR, \fB--volume\fR \fIVOL\fR
+Mount an additional volume in the format \fIHOST_PATH:CONTAINER_PATH\fR.
+This option can be specified multiple times.
+.TP
+\fB-p\fR, \fB--prescript\fR \fISCRIPT\fR
+Run a script before executing the build command. Useful for installing
+dependencies or configuring the build environment.
+.TP
+\fB-i\fR, \fB--image\fR \fIFILE\fR
+File or directory to copy back from the container after the build completes.
+Paths are relative to the working directory inside the container.
+This option can be specified multiple times.
+.TP
+\fB-o\fR, \fB--outdir\fR \fIDIR\fR
+Directory where copied files will be placed on the host. Defaults to
+\fIbuild4/OSNAME/\fR where OSNAME is derived from the target image name.
+.TP
+\fB-w\fR, \fB--workdir\fR \fIDIR\fR
+Working directory inside the container. Defaults to \fI/workspace\fR.
+.TP
+\fB-n\fR, \fB--name\fR \fINAME\fR
+Name for the Docker container. Defaults to \fIbuild4-<timestamp>-<pid>\fR.
+.TP
+\fB-k\fR, \fB--keep\fR
+Keep the container after the build completes. By default, containers are
+removed after use.
+.TP
+\fB--pull-before\fR
+Pull the Docker image from the registry before running, even if a local
+copy exists. By default, build4 uses the local image if available.
+.TP
+\fB-h\fR, \fB--help\fR
+Display help message and exit.
+.SH EXAMPLES
+.TP
+Basic build:
+.RS
+build4 -t ubuntu:18.04 make
+.RE
+.TP
+Build with dependencies and copy artifacts:
+.RS
+build4 -t alpine:3.12 -p setup.sh -i app.bin -i app.so make install
+.RE
+.TP
+Custom output directory:
+.RS
+build4 -t debian:bullseye -o dist/debian -i app.bin make
+.RE
+.TP
+Build with pre-script for dependency installation:
+.RS
+build4 --pull-before -t ubuntu:20.04 -p install-deps.sh -i myapp make
+.RE
+.SH ENVIRONMENT
+The current working directory is automatically mounted into the container at
+the working directory (default: \fI/workspace\fR).
+.SH FILES
+.TP
+\fIbuild4/OSNAME/\fR
+Default output directory for copied files, where OSNAME is derived from
+the target image (e.g., \fIubuntu-18.04\fR).
+.SH REQUIREMENTS
+.TP
+\fBDocker\fR
+Docker must be installed and the daemon must be running.
+.TP
+\fBBash 4.0+\fR
+The script requires Bash 4.0 or later.
+.SH SEE ALSO
+docker(1), docker-run(1), docker-pull(1)
+.SH BUGS
+Report bugs at <repository-url/issues>
+.SH AUTHOR
+Lenik
+.SH COPYRIGHT
+Copyright \(co 2025 Lenik.
+License: GPL-3+
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.
+

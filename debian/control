@@ -1,0 +1,25 @@
+Source: build4
+Section: devel
+Priority: optional
+Maintainer: Lenik <pub.lenik@bodz.net>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.0
+Homepage: https://github.com/lenik/build4
+Vcs-Browser: https://github.com/lenik/build4
+Vcs-Git: https://github.com/lenik/build4.git
+
+Package: build4
+Architecture: all
+Depends: ${misc:Depends}, docker.io | docker-ce, bash (>= 4.0)
+Description: Docker-based cross-platform build tool
+ build4 is a tool that uses Docker to build applications for different
+ Linux distributions and versions without setting up multiple build
+ environments.
+ .
+ Features:
+  * Build for different OS versions (Ubuntu, Debian, Alpine, etc.)
+  * Automatic artifact copying from containers
+  * Pre-script support for dependency installation
+  * Flexible volume mounting
+  * Customizable build environments
+

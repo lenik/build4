@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	# No build step needed - it's a shell script
+	install -d debian/build4/usr/bin
+	install -m 755 build4 debian/build4/usr/bin/
+	install -d debian/build4/usr/share/man/man1
+	install -m 644 build4.1 debian/build4/usr/share/man/man1/
+	install -d debian/build4/usr/share/doc/build4
+	install -m 644 README.md debian/build4/usr/share/doc/build4/
+
+override_dh_auto_build:
+	# No build step needed
+
+override_dh_auto_test:
+	# Run tests if available
+	# ./test_build4.sh || true
+
