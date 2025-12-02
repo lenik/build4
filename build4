@@ -1,0 +1,234 @@
+#!/bin/bash
+
+# build4 - Build app for another system version using Docker
+# Usage: build4 [options] build-cmdline...
+
+set -e
+
+# Default values
+TARGET=""
+EXTRA_VOLUMES=()
+PRESCRIPT=""
+IMAGES=()
+OUTDIR=""
+WORKDIR=""
+CONTAINER_NAME=""
+KEEP_CONTAINER=false
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+# Print usage
+usage() {
+    cat << EOF
+Usage: build4 [options] build-cmdline...
+
+Build app for another system version using Docker.
+
+Options:
+    -t, --target OSNAME        Specify build env name (e.g., ubuntu:18.04) [REQUIRED]
+    -v, --volume VOL           Extra volume mappings (can be specified multiple times)
+    -p, --prescript SCRIPT     Run pre-script before build
+    -i, --image FILE           Image files to be copied back (can be specified multiple times)
+    -o, --outdir DIR           Where image files will be copied to (default: build4/OSNAME/)
+    -w, --workdir DIR          Working directory inside container (default: /workspace)
+    -n, --name NAME            Container name (default: build4-<random>)
+    -k, --keep                 Keep container after build (default: remove)
+    -h, --help                 Show this help message
+
+Examples:
+    build4 -t ubuntu:18.04 make
+    build4 -t alpine:3.12 -i app.bin -i app.so make install
+    build4 -t debian:buster -v /host/path:/container/path -p setup.sh make
+EOF
+    exit 1
+}
+
+# Cleanup function
+cleanup() {
+    if [ -n "$CONTAINER_NAME" ] && [ "$KEEP_CONTAINER" = false ]; then
+        echo -e "${YELLOW}Cleaning up container: $CONTAINER_NAME${NC}"
+        docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+    fi
+}
+
+# Set trap for cleanup
+trap cleanup EXIT INT TERM
+
+# Parse arguments
+BUILD_CMD=()
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -t|--target)
+            TARGET="$2"
+            shift 2
+            ;;
+        -v|--volume)
+            EXTRA_VOLUMES+=("$2")
+            shift 2
+            ;;
+        -p|--prescript)
+            PRESCRIPT="$2"
+            shift 2
+            ;;
+        -i|--image)
+            IMAGES+=("$2")
+            shift 2
+            ;;
+        -o|--outdir)
+            OUTDIR="$2"
+            shift 2
+            ;;
+        -w|--workdir)
+            WORKDIR="$2"
+            shift 2
+            ;;
+        -n|--name)
+            CONTAINER_NAME="$2"
+            shift 2
+            ;;
+        -k|--keep)
+            KEEP_CONTAINER=true
+            shift
+            ;;
+        -h|--help)
+            usage
+            ;;
+        --)
+            shift
+            BUILD_CMD+=("$@")
+            break
+            ;;
+        -*)
+            echo -e "${RED}Unknown option: $1${NC}" >&2
+            usage
+            ;;
+        *)
+            BUILD_CMD+=("$1")
+            shift
+            ;;
+    esac
+done
+
+# Validate required arguments
+if [ -z "$TARGET" ]; then
+    echo -e "${RED}Error: -t/--target is required${NC}" >&2
+    usage
+fi
+
+if [ ${#BUILD_CMD[@]} -eq 0 ]; then
+    echo -e "${RED}Error: Build command is required${NC}" >&2
+    usage
+fi
+
+# Set defaults
+if [ -z "$WORKDIR" ]; then
+    WORKDIR="/workspace"
+fi
+
+if [ -z "$CONTAINER_NAME" ]; then
+    CONTAINER_NAME="build4-$(date +%s)-$$"
+fi
+
+if [ -z "$OUTDIR" ]; then
+    # Extract OS name from target (e.g., ubuntu:18.04 -> ubuntu-18.04)
+    OSNAME=$(echo "$TARGET" | tr ':' '-')
+    OUTDIR="build4/$OSNAME"
+fi
+
+# Get current working directory
+CURRENT_DIR=$(pwd)
+
+echo -e "${GREEN}=== build4: Building for $TARGET ===${NC}"
+echo -e "Container: $CONTAINER_NAME"
+echo -e "Workdir: $WORKDIR"
+echo -e "Output: $OUTDIR"
+echo ""
+
+# Pull Docker image if needed
+if false; then
+    echo -e "${YELLOW}Pulling Docker image: $TARGET${NC}"
+    docker pull "$TARGET" || {
+        echo -e "${RED}Failed to pull Docker image: $TARGET${NC}" >&2
+        exit 1
+    }
+fi
+
+# Build docker run command
+DOCKER_CMD=(
+    docker run
+    --name "$CONTAINER_NAME"
+    -v "$CURRENT_DIR:$WORKDIR"
+    -w "$WORKDIR"
+)
+
+# Add extra volumes
+for vol in "${EXTRA_VOLUMES[@]}"; do
+    DOCKER_CMD+=(-v "$vol")
+done
+
+# Add target image (command will be added later)
+DOCKER_CMD+=("$TARGET")
+
+# Prepare build command
+# If pre-script is specified, combine it with the build command
+if [ -n "$PRESCRIPT" ]; then
+    if [ ! -f "$PRESCRIPT" ]; then
+        echo -e "${RED}Error: Pre-script not found: $PRESCRIPT${NC}" >&2
+        exit 1
+    fi
+    echo -e "${YELLOW}Running pre-script: $PRESCRIPT${NC}"
+    # Get script path relative to current directory for use in container
+    # If script is in current dir or subdirectory, use relative path
+    if [[ "$PRESCRIPT" == "$CURRENT_DIR"/* ]]; then
+        PRESCRIPT_REL="${PRESCRIPT#$CURRENT_DIR/}"
+    elif [[ "$PRESCRIPT" != /* ]]; then
+        PRESCRIPT_REL="$PRESCRIPT"
+    else
+        # Absolute path outside current dir - just use basename
+        PRESCRIPT_REL=$(basename "$PRESCRIPT")
+    fi
+    # Combine pre-script and build command
+    BUILD_CMD_STR="${BUILD_CMD[*]}"
+    COMBINED_CMD="chmod +x '$WORKDIR/$PRESCRIPT_REL' && '$WORKDIR/$PRESCRIPT_REL' && ${BUILD_CMD_STR}"
+    DOCKER_CMD+=(sh -c "$COMBINED_CMD")
+else
+    # Just run the build command
+    DOCKER_CMD+=("${BUILD_CMD[@]}")
+fi
+
+# Run build command (with optional pre-script)
+echo -e "${YELLOW}Running build command: ${BUILD_CMD[*]}${NC}"
+"${DOCKER_CMD[@]}" || {
+    echo -e "${RED}Build command failed${NC}" >&2
+    exit 1
+}
+
+# Copy image files back
+if [ ${#IMAGES[@]} -gt 0 ]; then
+    echo -e "${YELLOW}Copying image files back...${NC}"
+    mkdir -p "$OUTDIR"
+    
+    for img in "${IMAGES[@]}"; do
+        # Try to copy the file/directory (works even if container is stopped)
+        if docker cp "$CONTAINER_NAME:$WORKDIR/$img" "$OUTDIR/" 2>/dev/null; then
+            echo -e "  Copied: $img -> $OUTDIR/"
+        else
+            # Try without workdir prefix in case it's an absolute path
+            if docker cp "$CONTAINER_NAME:$img" "$OUTDIR/" 2>/dev/null; then
+                echo -e "  Copied: $img -> $OUTDIR/"
+            else
+                echo -e "${YELLOW}Warning: File not found in container: $img${NC}" >&2
+            fi
+        fi
+    done
+    echo -e "${GREEN}Files copied to: $OUTDIR${NC}"
+else
+    echo -e "${YELLOW}No image files specified to copy back${NC}"
+fi
+
+echo -e "${GREEN}=== Build completed successfully ===${NC}"
+
