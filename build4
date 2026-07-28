@@ -15,6 +15,12 @@ WORKDIR=""
 CONTAINER_NAME=""
 KEEP_CONTAINER=false
 PULL_BEFORE=false
+# Package download caches (apt/yum/dnf/apk/pip) persist on the host across runs.
+ENABLE_CACHE=true
+if [ "${BUILD4_NO_CACHE:-0}" = 1 ]; then
+    ENABLE_CACHE=false
+fi
+CACHE_DIR="${BUILD4_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/build4}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -35,11 +41,18 @@ Options:
     -p, --prescript SCRIPT     Run pre-script before build
     -i, --image FILE           Image files to be copied back (can be specified multiple times)
     -o, --outdir DIR           Where image files will be copied to (default: build4/OSNAME/)
-    -w, --workdir DIR          Working directory inside container (default: /workspace)
+    -w, --workdir DIR          Working directory inside the container (default: /workspace)
     -n, --name NAME            Container name (default: build4-<random>)
     -k, --keep                 Keep container after build (default: remove)
     --pull-before              Pull Docker image before running (default: use local image)
+    --cache                    Mount host package caches (default)
+    --no-cache                 Do not mount package download caches
+    --cache-dir DIR            Host cache root (default: \$XDG_CACHE_HOME/build4 or ~/.cache/build4)
     -h, --help                 Show this help message
+
+Environment:
+    BUILD4_CACHE_DIR           Same as --cache-dir
+    BUILD4_NO_CACHE=1          Same as --no-cache
 
 Examples:
     build4 -t ubuntu:18.04 make
@@ -100,6 +113,18 @@ while [[ $# -gt 0 ]]; do
             PULL_BEFORE=true
             shift
             ;;
+        --cache)
+            ENABLE_CACHE=true
+            shift
+            ;;
+        --no-cache)
+            ENABLE_CACHE=false
+            shift
+            ;;
+        --cache-dir)
+            CACHE_DIR="$2"
+            shift 2
+            ;;
         -h|--help)
             usage
             ;;
@@ -145,6 +170,11 @@ if [ -z "$OUTDIR" ]; then
     OUTDIR="build4/$OSNAME"
 fi
 
+# Sanitize target for filesystem cache key (ubuntu:18.04 -> ubuntu-18.04)
+cache_key_for_target() {
+    echo "$1" | tr ':/' '--' | tr -c 'A-Za-z0-9._+\n-' '_' | sed 's/__*/_/g; s/^_//; s/_$//'
+}
+
 # Get current working directory
 CURRENT_DIR=$(pwd)
 
@@ -152,6 +182,11 @@ echo -e "${GREEN}=== build4: Building for $TARGET ===${NC}"
 echo -e "Container: $CONTAINER_NAME"
 echo -e "Workdir: $WORKDIR"
 echo -e "Output: $OUTDIR"
+if [ "$ENABLE_CACHE" = true ]; then
+    echo -e "Cache: $CACHE_DIR/$(cache_key_for_target "$TARGET")"
+else
+    echo -e "Cache: disabled"
+fi
 echo ""
 
 # Pull Docker image if requested
@@ -175,6 +210,52 @@ DOCKER_CMD=(
 for vol in "${EXTRA_VOLUMES[@]}"; do
     DOCKER_CMD+=(-v "$vol")
 done
+
+# Package-manager download caches (shared across rebuilds of the same target).
+CACHE_BOOTSTRAP=""
+if [ "$ENABLE_CACHE" = true ]; then
+    CACHE_KEY="$(cache_key_for_target "$TARGET")"
+    CACHE_BASE="$CACHE_DIR/$CACHE_KEY"
+    mkdir -p \
+        "$CACHE_BASE/apt/archives/partial" \
+        "$CACHE_BASE/apt-lists/partial" \
+        "$CACHE_BASE/yum" \
+        "$CACHE_BASE/dnf" \
+        "$CACHE_BASE/apk" \
+        "$CACHE_BASE/pip"
+
+    DOCKER_CMD+=(
+        -v "$CACHE_BASE/apt:/var/cache/apt"
+        -v "$CACHE_BASE/apt-lists:/var/lib/apt/lists"
+        -v "$CACHE_BASE/yum:/var/cache/yum"
+        -v "$CACHE_BASE/dnf:/var/cache/dnf"
+        -v "$CACHE_BASE/apk:/var/cache/apk"
+        -v "$CACHE_BASE/pip:/root/.cache/pip"
+    )
+
+    # Keep downloaded packages in the bind-mounted caches (images often ship
+    # docker-clean snippets that delete .deb/.rpm right after install).
+    CACHE_BOOTSTRAP=$(cat <<'EOF'
+mkdir -p /etc/apt/apt.conf.d /etc/dnf/dnf.conf.d /etc/yum 2>/dev/null || true
+if [ -d /etc/apt/apt.conf.d ]; then
+  printf '%s\n' \
+    'Binary::apt::APT::Keep-Downloaded-Packages "true";' \
+    'APT::Keep-Downloaded-Packages "true";' \
+    > /etc/apt/apt.conf.d/99build4-keep-downloads
+  # Drop image "docker-clean" hooks that wipe /var/cache/apt after every install.
+  rm -f /etc/apt/apt.conf.d/docker-clean /etc/apt/apt.conf.d/docker-autoremove-suggests \
+        /etc/apt/apt.conf.d/docker-disable-periodic 2>/dev/null || true
+fi
+if [ -d /etc/dnf ]; then
+  mkdir -p /etc/dnf/dnf.conf.d
+  printf '%s\n' '[main]' 'keepcache=True' > /etc/dnf/dnf.conf.d/99build4-keepcache.conf
+fi
+if [ -f /etc/yum.conf ]; then
+  grep -q '^keepcache=' /etc/yum.conf 2>/dev/null || echo 'keepcache=1' >> /etc/yum.conf
+fi
+EOF
+)
+fi
 
 # Add target image (command will be added later)
 DOCKER_CMD+=("$TARGET")
@@ -200,10 +281,19 @@ if [ -n "$PRESCRIPT" ]; then
     # Combine pre-script and build command
     BUILD_CMD_STR="${BUILD_CMD[*]}"
     COMBINED_CMD="chmod +x '$WORKDIR/$PRESCRIPT_REL' && '$WORKDIR/$PRESCRIPT_REL' && ${BUILD_CMD_STR}"
+    if [ -n "$CACHE_BOOTSTRAP" ]; then
+        COMBINED_CMD="${CACHE_BOOTSTRAP}
+${COMBINED_CMD}"
+    fi
     DOCKER_CMD+=(sh -c "$COMBINED_CMD")
 else
-    # Just run the build command
-    DOCKER_CMD+=("${BUILD_CMD[@]}")
+    if [ -n "$CACHE_BOOTSTRAP" ]; then
+        BUILD_CMD_STR="${BUILD_CMD[*]}"
+        DOCKER_CMD+=(sh -c "${CACHE_BOOTSTRAP}
+${BUILD_CMD_STR}")
+    else
+        DOCKER_CMD+=("${BUILD_CMD[@]}")
+    fi
 fi
 
 # Run build command (with optional pre-script)
@@ -237,4 +327,3 @@ else
 fi
 
 echo -e "${GREEN}=== Build completed successfully ===${NC}"
-
