@@ -7,6 +7,7 @@ A Docker-based build tool for cross-platform compilation. Build your application
 - 🐳 **Docker-based builds** - Use any Docker image as your build environment
 - 🔄 **Cross-platform** - Build for different OS versions (Ubuntu, Debian, Alpine, etc.)
 - 📦 **Artifact copying** - Automatically copy build outputs back to your host
+- 💾 **Package caches** - Persist apt/yum/dnf/apk/pip downloads on the host across runs
 - 🔧 **Pre-scripts** - Run setup scripts before building (install dependencies, etc.)
 - 📁 **Flexible volumes** - Mount additional directories as needed
 - 🎯 **Customizable** - Configure workdir, output directory, container name, and more
@@ -60,7 +61,25 @@ build4 [options] build-cmdline...
 - `-n, --name NAME` - Container name (default: `build4-<random>`)
 - `-k, --keep` - Keep container after build (default: remove)
 - `--pull-before` - Pull Docker image before running (default: use local image)
+- `--cache` - Mount host package download caches (default)
+- `--no-cache` - Do not mount package download caches
+- `--cache-dir DIR` - Host cache root (default: `$XDG_CACHE_HOME/build4` or `~/.cache/build4`)
 - `-h, --help` - Show help message
+
+Environment variables: `BUILD4_CACHE_DIR` (same as `--cache-dir`), `BUILD4_NO_CACHE=1` (same as `--no-cache`).
+
+Caches are keyed by target (e.g. `ubuntu:18.04` → `~/.cache/build4/ubuntu-18.04/`) and bind-mount:
+
+| Host dir (under cache key) | Container path |
+|---|---|
+| `apt/` | `/var/cache/apt` |
+| `apt-lists/` | `/var/lib/apt/lists` |
+| `yum/` | `/var/cache/yum` |
+| `dnf/` | `/var/cache/dnf` |
+| `apk/` | `/var/cache/apk` |
+| `pip/` | `/root/.cache/pip` |
+
+Before the build command, build4 also keeps downloaded packages (`APT::Keep-Downloaded-Packages`, dnf/yum `keepcache`) and drops image `docker-clean` apt hooks so `.deb` files stay in the mounted cache.
 
 ### Examples
 
@@ -114,10 +133,11 @@ cd demo
 ## How It Works
 
 1. **Mounts your current directory** into the Docker container at `/workspace` (or custom workdir)
-2. **Runs pre-script** (if specified) to install dependencies, configure environment, etc.
-3. **Executes your build command** in the container
-4. **Copies specified files** back to the host in `build4/OSNAME/` (or custom outdir)
-5. **Cleans up** the container (unless `--keep` is used)
+2. **Mounts package caches** for the target under `~/.cache/build4/<target>/` (unless `--no-cache`)
+3. **Runs pre-script** (if specified) to install dependencies, configure environment, etc.
+4. **Executes your build command** in the container
+5. **Copies specified files** back to the host in `build4/OSNAME/` (or custom outdir)
+6. **Cleans up** the container (unless `--keep` is used)
 
 ## Requirements
 

@@ -1,9 +1,16 @@
-build4 (1.0.0-1) unstable; urgency=medium
+build4 (1.1.0) unstable; urgency=medium
+
+  * Mount host package caches (apt/yum/dnf/apk/pip) per target by default
+  * Add --cache, --no-cache, --cache-dir and BUILD4_CACHE_DIR / BUILD4_NO_CACHE
+  * Keep downloaded packages and drop docker-clean apt hooks inside the container
+
+ -- Lenik (谢继雷) <lenik@bodz.net>  Tue, 28 Jul 2026 19:50:00 +0800
+
+build4 (1.0.0) unstable; urgency=medium
 
   * Initial release
   * Docker-based cross-platform build tool
   * Support for pre-scripts and artifact copying
   * Comprehensive test suite
 
- -- Your Name <your.email@example.com>  Tue, 02 Dec 2025 18:00:00 +0800
-
+ -- Lenik (谢继雷) <lenik@bodz.net>  Tue, 02 Dec 2025 18:00:00 +0800

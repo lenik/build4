@@ -1,4 +1,4 @@
-.TH BUILD4 1 "December 2025" "build4" "User Commands"
+.TH BUILD4 1 "July 2026" "build4" "User Commands"
 .SH NAME
 build4 \- Build applications for different system versions using Docker
 .SH SYNOPSIS
@@ -47,6 +47,18 @@ removed after use.
 Pull the Docker image from the registry before running, even if a local
 copy exists. By default, build4 uses the local image if available.
 .TP
+\fB--cache\fR
+Mount host package download caches for apt, yum, dnf, apk, and pip.
+This is the default.
+.TP
+\fB--no-cache\fR
+Do not mount package download caches.
+.TP
+\fB--cache-dir\fR \fIDIR\fR
+Host directory for package caches. Defaults to
+\fI$XDG_CACHE_HOME/build4\fR or \fI~/.cache/build4\fR.
+Per-target subdirectories hold apt/yum/dnf/apk/pip caches.
+.TP
 \fB-h\fR, \fB--help\fR
 Display help message and exit.
 .SH EXAMPLES
@@ -73,11 +85,20 @@ build4 --pull-before -t ubuntu:20.04 -p install-deps.sh -i myapp make
 .SH ENVIRONMENT
 The current working directory is automatically mounted into the container at
 the working directory (default: \fI/workspace\fR).
+.TP
+\fBBUILD4_CACHE_DIR\fR
+Same as \fB--cache-dir\fR.
+.TP
+\fBBUILD4_NO_CACHE\fR
+If set to \fI1\fR, same as \fB--no-cache\fR.
 .SH FILES
 .TP
 \fIbuild4/OSNAME/\fR
 Default output directory for copied files, where OSNAME is derived from
 the target image (e.g., \fIubuntu-18.04\fR).
+.TP
+\fI~/.cache/build4/TARGET/\fR
+Default package download cache for a target (apt, yum, dnf, apk, pip).
 .SH REQUIREMENTS
 .TP
 \fBDocker\fR
